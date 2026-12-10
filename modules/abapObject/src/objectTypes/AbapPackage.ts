@@ -1,10 +1,21 @@
-import { type Node, type NodeStructure } from "abap-adt-api"
+import { isAdtError, isHttpError, type Node, type NodeStructure } from "abap-adt-api"
 import { AbapObjectBase } from "../AbapObject"
 
 const tag = Symbol("AbapPackage")
 const INCLUDE = "PROG/I"
 const PROGRAM = "PROG/P"
 const SOURCE_LIBRARY = { CATEGORY: "source_library", CATEGORY_LABEL: "Source Code Library" }
+
+/** Not found, method not allowed, not acceptable, unsupported media type: the service is missing */
+const UNAVAILABLE_SERVICE = [404, 405, 406, 415]
+
+const errorStatus = (error: unknown) => {
+  if (isAdtError(error)) return error.err
+  if (isHttpError(error)) return error.status
+}
+
+const isServiceUnavailable = (error: unknown) =>
+  UNAVAILABLE_SERVICE.includes(errorStatus(error) ?? 0)
 
 const sameUri = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -47,12 +58,13 @@ export class AbapPackage extends AbapObjectBase {
     return includes.filter(i => !listed.some(uri => sameUri(uri, i.OBJECT_URI)))
   }
 
-  /** Optional extra: older systems may lack the service, the node structure is still usable */
+  /** Older systems may lack the service: the node structure is still usable without it */
   private async packageIncludes() {
     try {
       return (await this.service.packageIncludes(this.name, this.owner || undefined)) || []
-    } catch {
-      return []
+    } catch (error) {
+      if (isServiceUnavailable(error)) return []
+      throw error
     }
   }
 }

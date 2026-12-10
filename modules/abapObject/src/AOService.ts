@@ -70,20 +70,35 @@ const includesRequest = (packageName: string, owner?: string) =>
 
 const sameName = (a = "", b = "") => a.toUpperCase() === b.toUpperCase()
 
-const toNode = (o: any): Node => ({
-  OBJECT_TYPE: `${o.type}`,
-  OBJECT_NAME: `${o.name}`,
-  OBJECT_URI: `${o.uri}`,
-  OBJECT_VIT_URI: `${o.vituri ?? ""}`,
-  TECH_NAME: `${o.name}`,
-  EXPANDABLE: `${o.expandable}` === "true" ? "X" : ""
+/** Attributes of a vfs:object in a virtual folders result */
+interface VirtualFolderObject {
+  uri?: string
+  vituri?: string
+  name?: string
+  type?: string
+  package?: string
+  expandable?: string
+}
+
+type PackageInclude = VirtualFolderObject & { uri: string; name: string; type: string }
+
+const isPackageInclude = (o: VirtualFolderObject, packageName: string): o is PackageInclude =>
+  !!o.uri && !!o.name && o.type === INCLUDE && sameName(o.package, packageName)
+
+const toNode = (o: PackageInclude): Node => ({
+  OBJECT_TYPE: o.type,
+  OBJECT_NAME: o.name,
+  OBJECT_URI: o.uri,
+  OBJECT_VIT_URI: o.vituri ?? "",
+  TECH_NAME: o.name,
+  EXPANDABLE: o.expandable === "true" ? "X" : ""
 })
 
 const parseIncludes = (body: string, packageName: string) => {
-  const parsed = fullParse(body, { parseAttributeValue: false })
-  return xmlArray<any>(parsed, "vfs:virtualFoldersResult", "vfs:object")
-    .map(xmlNodeAttr)
-    .filter(o => o?.uri && o.type === INCLUDE && sameName(o.package, packageName))
+  const parsed: unknown = fullParse(body, { parseAttributeValue: false })
+  return xmlArray<unknown>(parsed, "vfs:virtualFoldersResult", "vfs:object")
+    .map(node => (xmlNodeAttr(node) ?? {}) as VirtualFolderObject)
+    .filter(o => isPackageInclude(o, packageName))
     .map(toNode)
 }
 

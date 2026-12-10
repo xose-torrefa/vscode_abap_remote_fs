@@ -1,9 +1,12 @@
 import { mock } from "vitest-mock-extended"
-import { type Node, type NodeStructure } from "abap-adt-api"
+import { AdtErrorException, type Node, type NodeStructure } from "abap-adt-api"
 import { create } from "../creator"
 import { PACKAGE, PACKAGEBASEPATH } from "../AbapObject"
 import { type AbapObjectService } from "../AOService"
 import { isAbapPackage } from "./AbapPackage"
+
+const adtError = (status: number) =>
+  AdtErrorException.create(status, {}, "ExceptionResourceNotFound", `HTTP ${status}`)
 
 const include = (name: string): Node => ({
   OBJECT_TYPE: "PROG/I",
@@ -117,12 +120,27 @@ describe("AbapPackage", () => {
     expect(service.packageIncludes).toHaveBeenCalledWith("$TMP", "OTHER")
   })
 
-  test("keeps SAP's listing when the include lookup fails", async () => {
+  test.each([404, 405, 406, 415])(
+    "keeps SAP's listing when the system lacks the include lookup (HTTP %i)",
+    async status => {
+      const { service, object } = setup()
+      service.nodeContents.mockResolvedValue(listing(true, program))
+      service.packageIncludes.mockRejectedValue(adtError(status))
+
+      expect(names(await object.childComponents())).toEqual(["ZPROG"])
+    }
+  )
+
+  test.each([
+    ["an authentication failure", adtError(401)],
+    ["a server error", adtError(500)],
+    ["an unexpected error", new Error("connection reset")]
+  ])("propagates %s from the include lookup", async (_, error) => {
     const { service, object } = setup()
     service.nodeContents.mockResolvedValue(listing(true, program))
-    service.packageIncludes.mockRejectedValue(new Error("404 not found"))
+    service.packageIncludes.mockRejectedValue(error)
 
-    expect(names(await object.childComponents())).toEqual(["ZPROG"])
+    await expect(object.childComponents()).rejects.toBe(error)
   })
 
   test("does not look up includes for the system library root", async () => {
