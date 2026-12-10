@@ -47,13 +47,14 @@ const listing = (...nodes: Node[]): NodeStructure => ({
   objectTypes: TYPES.filter(t => nodes.some(n => n.OBJECT_TYPE === t.OBJECT_TYPE))
 })
 
-const createService = (steps: PathStep[], tmp: { contents: NodeStructure }) =>
+const createService = (steps: PathStep[], tmp: { contents: NodeStructure; includes?: Node[] }) =>
   ({
     user: "ME",
     objectPath: vi.fn(async () => steps.map(s => ({ ...s }))),
     nodeContents: vi.fn(async (_type: string, name: string) =>
       name === "$TMP" ? tmp.contents : listing()
     ),
+    packageIncludes: vi.fn(async (name: string) => (name === "$TMP" ? tmp.includes || [] : [])),
     objectStructure: vi.fn(async () => ({
       metaData: { "adtcore:responsible": "ME", "adtcore:changedAt": 0 },
       links: []
@@ -70,6 +71,21 @@ const TMP = step("DEVC/K", "$TMP", PKG_URI)
 const PROG = step("PROG/P", "ZFOO", PROG_URI)
 const INCL = step("PROG/I", "ZFOO_TOP", INCL_URI)
 const OTHER = node("PROG/I", "ZOTHER", OTHER_URI)
+
+describe("package listing", () => {
+  test("shows includes SAP's node structure leaves out in the includes folder", async () => {
+    const newInclude = node("PROG/I", "ZFOO_TOP", INCL_URI)
+    const root = createRoot(
+      "dev",
+      createService([], { contents: listing(OTHER), includes: [OTHER, newInclude] })
+    )
+
+    const file = await root.getNodeAsync(`${INCLUDES}/ZFOO_TOP.prog.abap`)
+
+    expect(isAbapFile(file) && file.object.path).toBe(INCL_URI)
+    expect(includeCount(root)).toBe(1)
+  })
+})
 
 describe("findByAdtUri for program includes", () => {
   test("resolves an include listed in the package", async () => {
