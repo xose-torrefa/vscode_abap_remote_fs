@@ -4,6 +4,7 @@
  */
 
 import * as vscode from "vscode"
+import { type SearchResult } from "abap-adt-api"
 import { registerToolWithRegistry } from "./toolRegistry"
 import { logTelemetry } from "../telemetry"
 import { getOrCreateClient, getOrCreateRoot } from "../../adt/conections"
@@ -18,6 +19,10 @@ export interface IGetAbapObjectWorkspaceUriParameters {
   objectType: string
   connectionId: string
 }
+
+const isSameObject = (result: SearchResult, objectName: string, objectType: string) =>
+  result["adtcore:name"]?.toUpperCase() === objectName?.toUpperCase() &&
+  result["adtcore:type"]?.toUpperCase() === objectType?.toUpperCase()
 
 // ============================================================================
 // TOOL CLASS
@@ -66,19 +71,18 @@ export class GetAbapObjectWorkspaceUriTool implements vscode.LanguageModelTool<I
 
       const results = await client.searchObject(objectName, objectType)
 
-      const exactMatch = results.find(
-        r => r["adtcore:name"] === objectName && r["adtcore:type"] === objectType
-      )
+      const exactMatches = results.filter(r => isSameObject(r, objectName, objectType))
 
-      if (!exactMatch) {
+      if (!exactMatches.length) {
         throw new Error(
           `Object ${objectName} (${objectType}) not found in connection ${connectionId}`
         )
       }
 
-      if (results.length > 1) {
+      if (exactMatches.length > 1) {
         throw new Error(`Multiple objects found for ${objectName} (${objectType})`)
       }
+      const exactMatch = exactMatches[0]!
 
       const root = await getOrCreateRoot(connectionId)
       const { path } = (await root.findByAdtUri(exactMatch["adtcore:uri"], true)) || {}

@@ -1,11 +1,11 @@
 import { type AbapFsService } from "./AFsService"
-import { create, PACKAGE, PACKAGEBASEPATH, TMPPACKAGE } from "abapobject"
+import { create, fromNode, PACKAGE, PACKAGEBASEPATH, TMPPACKAGE } from "abapobject"
 import { AbapFolder, isAbapFolder } from "./abapFolder"
-import { Folder, type PathItem } from "./folder"
-import { type PathStep } from "abap-adt-api"
+import { Folder, isFolder, type PathItem } from "./folder"
+import { type Node, type PathStep } from "abap-adt-api"
 import { type FileStat } from "vscode"
 import { LockManager } from "./lockManager"
-import { isAbapFile, isAbapStat } from "./abapFile"
+import { AbapFile, isAbapFile, isAbapStat } from "./abapFile"
 
 const tag = Symbol("fsRoot")
 
@@ -65,6 +65,33 @@ const findInFolder = (
     return file.findAbapObject(steptype, stepname, stepuri, `${name}`)
   }
 }
+
+const findStep = async (folder: AbapFolder, path: string, step: PathStep) => {
+  const hit = findInFolder(folder, path, step)
+  if (hit) return hit
+  await folder.refresh()
+  return findInFolder(folder, path, step)
+}
+
+const INCLUDE = "PROG/I"
+const lastStep = (steps: PathStep[]) => steps[steps.length - 1]
+const isInclude = (step: PathStep) => step["adtcore:type"] === INCLUDE
+
+const isTarget = (item: PathItem, target: PathStep) => {
+  if (!isAbapStat(item.file)) return false
+  const { type, name, path } = item.file.object
+  if (path === target["adtcore:uri"]) return true
+  return type === target["adtcore:type"] && name === target["adtcore:name"]
+}
+
+const includeNode = (step: PathStep): Node => ({
+  OBJECT_TYPE: step["adtcore:type"],
+  OBJECT_NAME: step["adtcore:name"],
+  OBJECT_URI: step["adtcore:uri"],
+  EXPANDABLE: "",
+  TECH_NAME: step["adtcore:name"],
+  OBJECT_VIT_URI: ""
+})
 
 export class Root extends Folder {
   [tag] = true
@@ -166,20 +193,43 @@ export class Root extends Folder {
     else if (type === PACKAGE && name === TMPFOLDER && owner)
       steps[0]["adtcore:name"] = namedFolder(owner)
     const [first, ...next] = steps
+    const target = lastStep(steps)!
     let node = await this.findRoot(first)
     for (const step of next) {
-      const file = node?.file
-      if (!node || !isAbapFolder(file)) break
-      const hit = findInFolder(node.file, node.path, step)
-      if (hit) node = hit
-      else {
-        await file.refresh()
-        node = findInFolder(node.file, node.path, step)
-      }
+      if (!node || !isAbapFolder(node.file)) break
+      const hit = await findStep(node.file, node.path, step)
+      if (!hit && isInclude(target)) return this.attachInclude(node, target)
+      node = hit
     }
+    if (node && isInclude(target) && !isTarget(node, target))
+      return this.attachInclude(node, target)
     // got the object, uri might be a subobject
     if (node && isAFItem(node)) node = await this.childNode(node, uri)
     return node
+  }
+
+  /** Program folders only list their main source, and the package listing can lag behind a new
+   *  include, so an include SAP knows about may be missing from the tree: add it next to its parent */
+  private attachInclude(parent: PathItem, step: PathStep) {
+    const container = this.containerOf(parent)
+    if (!container) return
+    const parentObject = isAbapStat(parent.file) ? parent.file.object : undefined
+    const object = fromNode(includeNode(step), parentObject, this.service)
+    const path = `${container.path}/${object.fsName}`
+    const existing = container.folder.get(object.fsName)
+    if (isAbapFile(existing) && existing.object.path === object.path)
+      return { file: existing, path }
+    if (existing) return
+    const file = new AbapFile(object, container.folder, this.service)
+    container.folder.set(object.fsName, file, true)
+    return { file, path }
+  }
+
+  private containerOf(item: PathItem) {
+    if (isFolder(item.file)) return { folder: item.file, path: item.path }
+    const path = item.path.replace(/\/[^/]*$/, "")
+    const folder = this.getNode(path)
+    if (isFolder(folder)) return { folder, path }
   }
 
   private async findRoot(step: PathStep) {
