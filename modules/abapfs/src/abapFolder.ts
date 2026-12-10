@@ -1,7 +1,13 @@
 import { type FileStat, FileSystemError } from "vscode"
 import { type AbapObject, PACKAGE, fromNode, convertSlash } from "abapobject"
 import { Folder, isFolder } from "./folder"
-import { type NodeStructure, type Node, type NodeObjectType, isCreatableTypeId } from "abap-adt-api"
+import {
+  type NodeStructure,
+  type Node,
+  type NodeCategory,
+  type NodeObjectType,
+  isCreatableTypeId
+} from "abap-adt-api"
 import { AbapFile, isAbapFile } from "./abapFile"
 import { type AbapFsService, isAbapStat } from "./index"
 
@@ -14,6 +20,13 @@ const strucType = (cont: NodeStructure, obj: AbapObject) => (node: Node) => {
 
 const strucCategory = (cont: NodeStructure) => (type?: NodeObjectType) =>
   type && cont.categories.find(c => c.CATEGORY === type.CATEGORY_TAG)
+
+/** the subfolder labels where nodes of a type are listed */
+const folderLabels = (type?: NodeObjectType, category?: NodeCategory) => {
+  const labels =
+    category?.CATEGORY_LABEL !== type?.OBJECT_TYPE_LABEL ? [category?.CATEGORY_LABEL] : []
+  return [...labels, type?.OBJECT_TYPE_LABEL].filter((l): l is string => !!l)
+}
 
 const subFolder = (parent: Folder, label?: string): Folder => {
   if (!label) return parent
@@ -50,19 +63,18 @@ export class AbapFolder extends Folder {
     return this.object.delete(lockId, transport)
   }
 
+  private typeLabels = new Map<string, string[]>()
+
   /** loads the children */
   async refresh() {
     const cont = await this.object.childComponents()
     const root = new Folder()
     const getType = strucType(cont, this.object)
     const getCat = strucCategory(cont)
+    this.typeLabels = this.labelsByType(cont)
     for (const node of cont.nodes) {
       const type = getType(node)
-      const category = getCat(type)
-      let folder = root
-      if (category?.CATEGORY_LABEL !== type?.OBJECT_TYPE_LABEL)
-        folder = subFolder(root, category?.CATEGORY_LABEL)
-      folder = subFolder(folder, type?.OBJECT_TYPE_LABEL)
+      const folder = folderLabels(type, getCat(type)).reduce(subFolder, root)
       const object = fromNode(node, this.object, this.service)
       const child = object.expandable
         ? new AbapFolder(object, folder, this.service)
@@ -71,6 +83,23 @@ export class AbapFolder extends Folder {
       folder.set(object.fsName, child, false)
     }
     this.merge([...root])
+  }
+
+  private labelsByType(cont: NodeStructure) {
+    const labels = new Map<string, string[]>()
+    if (this.object.type === "PROG/P") return labels
+    const getCat = strucCategory(cont)
+    for (const type of cont.objectTypes)
+      if (type.OBJECT_TYPE !== PACKAGE)
+        labels.set(type.OBJECT_TYPE, folderLabels(type, getCat(type)).map(convertSlash))
+    return labels
+  }
+
+  /** the subfolder listing children of a type, as of the last refresh */
+  typeFolder(type: string): { folder: Folder; labels: string[] } | undefined {
+    const labels = this.typeLabels.get(type)
+    if (!labels?.length) return
+    return { folder: labels.reduce(subFolder, this as Folder), labels }
   }
 
   mainInclude(myPath: string) {
