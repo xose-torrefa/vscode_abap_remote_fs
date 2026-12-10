@@ -192,6 +192,47 @@ describe("GetAbapObjectWorkspaceUriTool", () => {
       ).rejects.toThrow("Multiple objects found")
     })
 
+    it("uses the exact match when the search also returns similar names", async () => {
+      mockClient.searchObject.mockResolvedValue([
+        {
+          "adtcore:name": "ZFOO_TOP",
+          "adtcore:type": "PROG/I",
+          "adtcore:uri": "/sap/bc/adt/programs/includes/zfoo_top"
+        },
+        {
+          "adtcore:name": "ZFOO_TOP2",
+          "adtcore:type": "PROG/I",
+          "adtcore:uri": "/sap/bc/adt/programs/includes/zfoo_top2"
+        }
+      ])
+      mockRoot.findByAdtUri.mockResolvedValue({ path: "/$TMP/ZFOO_TOP.prog.abap" })
+      const result: any = await tool.invoke(
+        makeOptions({ objectName: "ZFOO_TOP", objectType: "PROG/I", connectionId: "dev100" }),
+        mockToken
+      )
+      expect(result.parts[0].text).toContain("adt://dev100/$TMP/ZFOO_TOP.prog.abap")
+      expect(mockRoot.findByAdtUri).toHaveBeenCalledWith(
+        "/sap/bc/adt/programs/includes/zfoo_top",
+        true
+      )
+    })
+
+    it("matches the object name case-insensitively", async () => {
+      mockClient.searchObject.mockResolvedValue([
+        {
+          "adtcore:name": "ZFOO_TOP",
+          "adtcore:type": "PROG/I",
+          "adtcore:uri": "/sap/bc/adt/programs/includes/zfoo_top"
+        }
+      ])
+      mockRoot.findByAdtUri.mockResolvedValue({ path: "/$TMP/ZFOO_TOP.prog.abap" })
+      const result: any = await tool.invoke(
+        makeOptions({ objectName: "zfoo_top", objectType: "prog/i", connectionId: "dev100" }),
+        mockToken
+      )
+      expect(result.parts[0].text).toContain("adt://dev100/$TMP/ZFOO_TOP.prog.abap")
+    })
+
     it("throws when workspace path cannot be resolved", async () => {
       mockClient.searchObject.mockResolvedValue([
         {
