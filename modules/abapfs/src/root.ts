@@ -13,6 +13,7 @@ interface AFItem extends PathItem {
   file: AbapFolder
 }
 const isAFItem = (i: PathItem): i is AFItem => isAbapFolder(i.file)
+const isPackageItem = (i: PathItem): i is AFItem => isAFItem(i) && i.file.object.type === PACKAGE
 
 export const TMPFOLDER = "$TMP"
 export const LIBFOLDER = "System Library"
@@ -209,12 +210,12 @@ export class Root extends Folder {
   }
 
   /** Program folders only list their main source, and the package listing can lag behind a new
-   *  include, so an include SAP knows about may be missing from the tree: add it next to its parent */
+   *  include, so an include SAP knows about may be missing from the tree: add it with the
+   *  package's other includes, or next to its parent if the package has none */
   private attachInclude(parent: PathItem, step: PathStep) {
-    const container = this.containerOf(parent)
+    const container = this.includesFolder(parent) || this.containerOf(parent)
     if (!container) return
-    const parentObject = isAbapStat(parent.file) ? parent.file.object : undefined
-    const object = fromNode(includeNode(step), parentObject, this.service)
+    const object = fromNode(includeNode(step), container.object, this.service)
     const path = `${container.path}/${object.fsName}`
     const existing = container.folder.get(object.fsName)
     if (isAbapFile(existing) && existing.object.path === object.path)
@@ -225,11 +226,21 @@ export class Root extends Folder {
     return { file, path }
   }
 
+  private includesFolder(item: PathItem) {
+    const pkg = this.getNodePath(item.path).find(isPackageItem)
+    if (!pkg) return
+    const target = pkg.file.typeFolder(INCLUDE)
+    if (!target) return
+    const path = [pkg.path, ...target.labels].join("/")
+    return { folder: target.folder, path, object: pkg.file.object }
+  }
+
   private containerOf(item: PathItem) {
-    if (isFolder(item.file)) return { folder: item.file, path: item.path }
+    const object = isAbapStat(item.file) ? item.file.object : undefined
+    if (isFolder(item.file)) return { folder: item.file, path: item.path, object }
     const path = item.path.replace(/\/[^/]*$/, "")
     const folder = this.getNode(path)
-    if (isFolder(folder)) return { folder, path }
+    if (isFolder(folder)) return { folder, path, object }
   }
 
   private async findRoot(step: PathStep) {
