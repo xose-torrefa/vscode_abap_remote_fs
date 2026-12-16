@@ -36,8 +36,8 @@ export class AppInsightsService {
 
     // Get extension version
     this.version =
-      vscode.extensions.getExtension("murbani.vscode-abap-remote-fs")?.packageJSON?.version ||
-      "unknown"
+      vscode.extensions.getExtension("murbani.vscode-abap-remote-fs-minsait")?.packageJSON
+        ?.version || "unknown"
 
     // Defer initialization to avoid blocking the main extension activation flow
     setImmediate(() => this.initialize())

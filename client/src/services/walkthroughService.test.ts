@@ -90,7 +90,7 @@ describe("showWelcomeWalkthrough", () => {
 
     expect(mockExecuteCommand).toHaveBeenCalledWith(
       "workbench.action.openWalkthrough",
-      "murbani.vscode-abap-remote-fs#abapfs.gettingStarted",
+      "murbani.vscode-abap-remote-fs-minsait#abapfs.gettingStarted",
       false
     )
   })

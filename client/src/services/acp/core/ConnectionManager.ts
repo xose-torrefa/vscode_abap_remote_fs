@@ -20,7 +20,8 @@ function logPipeError(direction: string, e: unknown): void {
 }
 
 const extensionVersion: string =
-  vscode.extensions.getExtension("murbani.vscode-abap-remote-fs")?.packageJSON?.version ?? "0.0.0"
+  vscode.extensions.getExtension("murbani.vscode-abap-remote-fs-minsait")?.packageJSON?.version ??
+  "0.0.0"
 
 export interface ConnectionInfo {
   connection: ClientConnection

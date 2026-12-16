@@ -40,8 +40,8 @@ export class TelemetryService {
 
     // Get extension version
     this.version =
-      vscode.extensions.getExtension("murbani.vscode-abap-remote-fs")?.packageJSON?.version ||
-      "unknown"
+      vscode.extensions.getExtension("murbani.vscode-abap-remote-fs-minsait")?.packageJSON
+        ?.version || "unknown"
 
     // Setup telemetry directory
     this.telemetryDir = path.join(context.globalStorageUri.fsPath, "telemetry")

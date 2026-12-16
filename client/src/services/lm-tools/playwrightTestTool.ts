@@ -123,7 +123,7 @@ function vendorDir(extensionPath: string): string {
 }
 
 function extensionPath(): string {
-  const extension = vscode.extensions.getExtension("murbani.vscode-abap-remote-fs")
+  const extension = vscode.extensions.getExtension("murbani.vscode-abap-remote-fs-minsait")
   if (!extension) throw new Error("ABAP FS extension not found")
   return extension.extensionPath
 }

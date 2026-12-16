@@ -591,8 +591,8 @@ Contact your administrator to request access to this system.`
     try {
       // Use VS Code API to get extension version (same as other services)
       return (
-        vscode.extensions.getExtension("murbani.vscode-abap-remote-fs")?.packageJSON?.version ||
-        "0.0.0"
+        vscode.extensions.getExtension("murbani.vscode-abap-remote-fs-minsait")?.packageJSON
+          ?.version || "0.0.0"
       )
     } catch (error) {
       // Fallback to a default version if extension is not accessible
