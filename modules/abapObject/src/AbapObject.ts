@@ -73,7 +73,8 @@ export interface AbapObject {
   delete: (lockId: string, transport: string) => Promise<void>
   write: (contents: string, lockId: string, transport: string) => Promise<void>
   read: () => Promise<string>
-  childComponents: (includeIncludes?: boolean) => Promise<NodeStructure>
+  /** @param rebuild asks SAP to rebuild a package's object list, which can be stale */
+  childComponents: (includeIncludes?: boolean, rebuild?: boolean) => Promise<NodeStructure>
 }
 
 const ignoreErr = () => {}
@@ -247,10 +248,18 @@ export class AbapObjectBase implements AbapObject {
     return { ...original, nodes: valid, objectTypes: types }
   }
 
-  async childComponents(includeIncludes?: boolean): Promise<NodeStructure> {
+  async childComponents(includeIncludes?: boolean, rebuild = false): Promise<NodeStructure> {
     if (!this.expandable) throw ObjectErrors.isLeaf(this)
     if (!isNodeParent(this.type)) throw ObjectErrors.NotSupported(this)
-    const unfiltered = await this.service.nodeContents(this.type, this.name, this.owner)
+    // the unnamed package is the whole system library
+    const refresh = rebuild && this.type === PACKAGE && !!this.name
+    const unfiltered = await this.service.nodeContents(
+      this.type,
+      this.name,
+      this.owner,
+      undefined,
+      refresh
+    )
     return this.filterInvalid(unfiltered, includeIncludes)
   }
 }

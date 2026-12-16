@@ -173,6 +173,7 @@ export class FsProvider implements FileSystemProvider {
 
   // Bypass STANDARD_REFRESH_TTL_MS and refetch immediately: backup for cases
   // where SAP standard changed and the user cannot wait for the TTL to expire.
+  // Also rebuilds SAP's object list of the package, which can miss new objects.
   public async refreshFilesystem(uri?: Uri) {
     this.lastFolderRefresh.clear()
     if (!uri || LocalFsProvider.useLocalStorage(uri)) return
@@ -180,12 +181,12 @@ export class FsProvider implements FileSystemProvider {
       const root = await getOrCreateRoot(uri.authority)
       const node = await root.getNodeAsync(uri.path)
       if (isAbapFolder(node)) {
-        await node.refresh()
+        await node.refresh(true)
       } else {
         // File or non-abap folder: walk up to the closest AbapFolder.
         for (const step of root.getNodePath(uri.path)) {
           if (isAbapFolder(step.file)) {
-            await step.file.refresh()
+            await step.file.refresh(true)
             break
           }
         }

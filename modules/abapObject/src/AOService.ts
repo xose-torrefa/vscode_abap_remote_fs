@@ -93,7 +93,7 @@ export class AOService implements AbapObjectService {
     parents?: number[],
     refresh = false
   ) {
-    const key = `${type} ${name} ${owner || ""}`
+    const key = `${type} ${name} ${owner || ""} ${refresh}`
     let next = this.contentsCache.get(key)
     if (!next) {
       next = this.client.statelessClone.nodeContents(type, name, owner, undefined, refresh, parents)

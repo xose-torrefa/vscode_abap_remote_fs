@@ -50,9 +50,11 @@ export class AbapFolder extends Folder {
     return this.object.delete(lockId, transport)
   }
 
-  /** loads the children */
-  async refresh() {
-    const cont = await this.object.childComponents()
+  /** loads the children
+   * @param rebuild asks SAP to rebuild a package's object list first, slower than a plain refresh
+   */
+  async refresh(rebuild = false) {
+    const cont = await this.object.childComponents(undefined, rebuild)
     const root = new Folder()
     const getType = strucType(cont, this.object)
     const getCat = strucCategory(cont)

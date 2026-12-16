@@ -17,6 +17,7 @@ vi.mock("../../services/funMessenger", () => ({
 vi.mock("../AdtTransports", () => ({ selectTransport: vi.fn() }))
 
 vi.mock("../../lib", () => ({
+  caughtToString: (e: unknown) => String(e),
   fieldOrder: () => () => 0,
   quickPick: vi.fn(),
   rfsExtract: vi.fn(),
@@ -94,6 +95,7 @@ import * as __$mock_vscode from "vscode"
 import * as __$mock_AdtObjectFinder from "./AdtObjectFinder"
 import * as __$mock_AdtTransports from "../AdtTransports"
 import * as __$mock_abapobject from "abapobject"
+import type { NewObjectOptions } from "abap-adt-api"
 import type { Mock } from "vitest"
 
 describe("constants", () => {
@@ -243,6 +245,42 @@ describe("AdtObjectCreator", () => {
 
     expect(createObject).toHaveBeenCalledTimes(1)
     expect(createObject.mock.calls[0][0]).toMatchObject({ language: "DE" })
+  })
+
+  describe("refreshing the parent of a new object", () => {
+    const setup = () => {
+      const nodeContents = vi.fn().mockResolvedValue({ nodes: [] })
+      ;(__$mock_conections.getOrCreateClient as Mock).mockReturnValue({ nodeContents })
+      const refreshParent = (objtype: string, parentName: string) =>
+        creator["getAndRefreshParent"]({ objtype, parentName } as NewObjectOptions)
+      return { nodeContents, refreshParent }
+    }
+
+    it("asks SAP to rebuild the package's object list", async () => {
+      const { nodeContents, refreshParent } = setup()
+      await refreshParent("PROG/I", "ZPKG")
+      expect(nodeContents).toHaveBeenCalledTimes(1)
+      expect(nodeContents).toHaveBeenCalledWith("DEVC/K", "ZPKG", undefined, undefined, true)
+    })
+
+    it("does not fail the creation when the rebuild fails", async () => {
+      const { nodeContents, refreshParent } = setup()
+      nodeContents.mockRejectedValue(new Error("HTTP 500"))
+      await expect(refreshParent("PROG/I", "ZPKG")).resolves.toBeUndefined()
+    })
+
+    it("does not rebuild for new packages", async () => {
+      const { nodeContents, refreshParent } = setup()
+      await refreshParent("DEVC/K", "ZPKG")
+      expect(nodeContents).not.toHaveBeenCalled()
+    })
+
+    it("does not rebuild for function group includes", async () => {
+      const { nodeContents, refreshParent } = setup()
+      ;(__$mock_abap_adt_api.parentTypeId as Mock).mockReturnValueOnce("FUGR/F")
+      await refreshParent("FUGR/I", "ZFUGR")
+      expect(nodeContents).not.toHaveBeenCalled()
+    })
   })
 
   it("createObject returns undefined when user cancels type selection", async () => {

@@ -388,6 +388,41 @@ describe("FsProvider", () => {
     })
   })
 
+  describe("refreshFilesystem", () => {
+    const folder = () => ({ refresh: vi.fn() })
+    const setup = (abapFolder: object, root: object) => {
+      ;(LocalFsProvider.useLocalStorage as Mock).mockReturnValue(false)
+      ;(__$mock_abapfs.isAbapFolder as unknown as Mock).mockImplementation(x => x === abapFolder)
+      ;(__$mock_adt_conections.getOrCreateRoot as Mock).mockResolvedValue(root)
+      return FsProvider.get(context)
+    }
+    afterEach(() => {
+      ;(__$mock_abapfs.isAbapFolder as unknown as Mock).mockImplementation(() => false)
+    })
+
+    it("asks SAP to rebuild the object list of a package", async () => {
+      const pkg = folder()
+      const instance = setup(pkg, { getNodeAsync: vi.fn().mockResolvedValue(pkg) })
+
+      await instance.refreshFilesystem(makeUri("/$TMP"))
+
+      expect(pkg.refresh).toHaveBeenCalledWith(true)
+    })
+
+    it("rebuilds the closest ABAP folder of a plain folder", async () => {
+      const pkg = folder()
+      const includes = {}
+      const instance = setup(pkg, {
+        getNodeAsync: vi.fn().mockResolvedValue(includes),
+        getNodePath: vi.fn(() => [{ file: includes }, { file: pkg }])
+      })
+
+      await instance.refreshFilesystem(makeUri("/$TMP/Source Code Library/Includes"))
+
+      expect(pkg.refresh).toHaveBeenCalledWith(true)
+    })
+  })
+
   describe("writeFile transport intents", () => {
     function writableRoot() {
       const node = {

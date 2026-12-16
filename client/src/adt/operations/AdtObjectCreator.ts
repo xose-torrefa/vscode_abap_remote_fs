@@ -24,7 +24,15 @@ import { CreatableTypes } from "abap-adt-api"
 import { Uri, type FileStat } from "vscode"
 import { funWindow as window } from "../../services/funMessenger"
 import { selectTransport, type TransportPicker } from "../AdtTransports"
-import { fieldOrder, quickPick, rfsExtract, rfsTaskEither, rfsTryCatch, log } from "../../lib"
+import {
+  caughtToString,
+  fieldOrder,
+  quickPick,
+  rfsExtract,
+  rfsTaskEither,
+  rfsTryCatch,
+  log
+} from "../../lib"
 import { MySearchResult, AdtObjectFinder, pathSequence, createUri } from "./AdtObjectFinder"
 import { getOrCreateClient, getOrCreateRoot } from "../conections"
 import { isAbapFolder, isAbapStat, isFolder } from "abapfs"
@@ -75,7 +83,19 @@ export class AdtObjectCreator {
     const info = await client.getSystemInformation()
     return info.userName.toUpperCase()
   }
+  /** SAP can leave new objects out of the package's object list until it's rebuilt */
+  private async rebuildPackageList({ objtype, parentName }: NewObjectOptions) {
+    if (objtype === PACKAGE || parentTypeId(objtype) !== PACKAGE) return
+    try {
+      const client = await getOrCreateClient(this.connId)
+      await client.nodeContents(PACKAGE, parentName, undefined, undefined, true)
+    } catch (error) {
+      // the object was created anyway
+      log(`Could not rebuild the object list of ${parentName}: ${caughtToString(error)}`)
+    }
+  }
   private async getAndRefreshParent(options: NewObjectOptions) {
+    await this.rebuildPackageList(options)
     if (options.objtype !== "FUGR/FF") return
     const finder = new AdtObjectFinder(this.connId)
     const { file, uri } = await finder.vscodeUriWithFile(options.parentPath, false)
