@@ -220,6 +220,62 @@ describe("searchService.searchObjects", () => {
     expect(results.every(r => r.name)).toBe(true)
   })
 
+  describe("subtypes the typed quickSearch does not return (e.g. FUGR/I)", () => {
+    const include = makeSearchResult("LZFG_TESTTOP", "FUGR/I")
+    const typedOnlyClient = () => ({
+      searchObject: vi
+        .fn()
+        .mockImplementation((_p: string, type: string) => Promise.resolve(type ? [] : [include]))
+    })
+
+    it("finds function group includes when FUGR is requested", async () => {
+      const mockClient = typedOnlyClient()
+      mockGetClient.mockResolvedValue(mockClient as any)
+
+      const results = await new searchService("myconn").searchObjects("LZFG_TESTTOP", ["FUGR"])
+
+      expect(mockClient.searchObject).toHaveBeenCalledWith("LZFG_TESTTOP", "", 50)
+      expect(results.map(r => r.type)).toEqual(["FUGR/I"])
+    })
+
+    it("finds function group includes when no types are given", async () => {
+      mockGetClient.mockResolvedValue(typedOnlyClient() as any)
+
+      const results = await new searchService("myconn").searchObjects("LZFG_TESTTOP")
+
+      expect(results.map(r => r.name)).toEqual(["LZFG_TESTTOP"])
+    })
+
+    it("ignores untyped results of types that were not requested", async () => {
+      mockGetClient.mockResolvedValue(typedOnlyClient() as any)
+
+      const results = await new searchService("myconn").searchObjects("LZFG_TESTTOP", ["CLAS"])
+
+      expect(results).toEqual([])
+    })
+
+    it("does not duplicate objects already found by the typed search", async () => {
+      const fugr = makeSearchResult("ZFG_TEST", "FUGR/F")
+      const mockClient = { searchObject: vi.fn().mockResolvedValue([fugr]) }
+      mockGetClient.mockResolvedValue(mockClient as any)
+
+      const results = await new searchService("myconn").searchObjects("ZFG_TEST", ["FUGR"])
+
+      expect(results).toHaveLength(1)
+    })
+
+    it("skips the untyped search when typed results already fill maxResults", async () => {
+      const mockClient = {
+        searchObject: vi.fn().mockResolvedValue([makeSearchResult("ZFG_TEST", "FUGR/F")])
+      }
+      mockGetClient.mockResolvedValue(mockClient as any)
+
+      await new searchService("myconn").searchObjects("ZFG_TEST", ["FUGR"], 1)
+
+      expect(mockClient.searchObject).not.toHaveBeenCalledWith("ZFG_TEST", "", 1)
+    })
+  })
+
   it("stops searching types when maxResults is reached across types", async () => {
     const mockClient = {
       searchObject: vi.fn().mockImplementation(function (pattern: string, type: string) {

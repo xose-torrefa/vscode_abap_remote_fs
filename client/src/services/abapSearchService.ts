@@ -2,6 +2,7 @@
  * ABAP Object Search Service
  */
 
+import type { SearchResult } from "abap-adt-api"
 import { getOrCreateClient } from "../adt/conections"
 import { logSearch } from "./abapCopilotLogger"
 
@@ -83,37 +84,58 @@ export class searchService {
             ]
 
       for (const type of searchTypes) {
-        try {
-          const searchResults = await client.searchObject(searchPattern, type, maxResults)
-          for (const result of searchResults.slice(0, maxResults)) {
-            const objName = result["adtcore:name"]
-            const objType = result["adtcore:type"]
-
-            if (objName && objType) {
-              const objectInfo: ABAPObjectInfo = {
-                name: objName,
-                type: objType,
-                description: result["adtcore:description"] || "",
-                package: result["adtcore:packageName"] || "",
-                systemType: this.determineSystemType(objName),
-                uri: result["adtcore:uri"] || ""
-              }
-              results.push(objectInfo)
-
-              if (results.length >= maxResults) break
-            }
-          }
-
-          if (results.length >= maxResults) break
-        } catch (error) {
-          // Skip types that fail
-        }
+        if (results.length >= maxResults) break
+        await this.collect(results, maxResults, () =>
+          client.searchObject(searchPattern, type, maxResults)
+        )
       }
+
+      // The typed quickSearch only returns main types (FUGR/F, PROG/P...), never
+      // subobjects like function group includes (FUGR/I). An untyped search, as
+      // the sidebar does, finds them; keep only the requested types.
+      if (results.length < maxResults)
+        await this.collect(
+          results,
+          maxResults,
+          () => client.searchObject(searchPattern, "", maxResults),
+          type => !types?.length || matchesRequestedType(type, types)
+        )
 
       return results
     } catch (error) {
       logSearch.error("Error searching objects", error)
       throw error
+    }
+  }
+
+  private async collect(
+    results: ABAPObjectInfo[],
+    maxResults: number,
+    search: () => Promise<SearchResult[]>,
+    accept: (type: string) => boolean = () => true
+  ) {
+    try {
+      for (const result of await search()) {
+        if (results.length >= maxResults) return
+        const info = this.toObjectInfo(result)
+        if (info && accept(info.type) && !isDuplicate(results, info)) results.push(info)
+      }
+    } catch (error) {
+      // Skip searches that fail (e.g. type not supported by the system)
+    }
+  }
+
+  private toObjectInfo(result: SearchResult): ABAPObjectInfo | undefined {
+    const name = result["adtcore:name"]
+    const type = result["adtcore:type"]
+    if (!name || !type) return
+    return {
+      name,
+      type,
+      description: result["adtcore:description"] || "",
+      package: result["adtcore:packageName"] || "",
+      systemType: this.determineSystemType(name),
+      uri: result["adtcore:uri"] || ""
     }
   }
 
@@ -124,6 +146,16 @@ export class searchService {
     return name.startsWith("Z") || name.startsWith("Y") ? "CUSTOM" : "STANDARD"
   }
 }
+
+const mainType = (type: string) => type.split("/")[0]!.toUpperCase()
+
+const matchesRequestedType = (type: string, requested: string[]) =>
+  requested.some(r =>
+    r.includes("/") ? r.toUpperCase() === type.toUpperCase() : mainType(r) === mainType(type)
+  )
+
+const isDuplicate = (results: ABAPObjectInfo[], info: ABAPObjectInfo) =>
+  results.some(r => r.name === info.name && r.type === info.type && r.uri === info.uri)
 
 // Global search instances
 const search = new Map<string, searchService>()
